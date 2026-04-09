@@ -2,19 +2,46 @@
     import { writable } from 'svelte/store';
     export let estimatedCost = writable(0);
 
+    let calculatorType = 'assessment'; // calculate assessment or consultation
+
     let mainSquareFootage = 1000;
     let hasBasement = false;
     let basementSquareFootage = 500;
+    let fuelType = 'electric'; // electric or gas
+
+    let consultationMinutes = 120;
 
     function handleFormSubmission() {
-        const totalSquareFootage = mainSquareFootage + (hasBasement ? basementSquareFootage : 0);
-        let cost = 400;
+        if (calculatorType === 'assessment') {
+            const totalSquareFootage = mainSquareFootage + (hasBasement ? basementSquareFootage : 0);
 
-        if (totalSquareFootage > 2000) {
-            cost += (totalSquareFootage - 2000) * 0.20;
+
+            // Homes up to 2,000 square feet: $600 (electric)
+            // Homes up to 2,000 square feet: $700 (gas)
+            const basePrice = fuelType === 'gas' ? 700 : 600;
+            let cost = basePrice;
+
+            if (totalSquareFootage > 2000) {
+                cost += (totalSquareFootage - 2000) * 0.10;
+            }
+            estimatedCost.set(cost); // Update the store
+        }
+        else {
+            // 250 for 2 hours, with an additional $25 per 15 minutes
+            const baseFee = 250;
+            const baseMinutes = 120;
+            const extraMinutes = Math.max(0, consultationMinutes - baseMinutes);
+            const extra15MinBlocks = Math.ceil(extraMinutes / 15);
+            const cost = baseFee + extra15MinBlocks * 25;
+            estimatedCost.set(cost);
         }
 
-        estimatedCost.set(cost); // Update the store
+    }
+    function formatConsultationTime(minutes) {
+        const hrs = Math.floor(minutes / 60);
+        const mins = minutes % 60;
+        if (mins === 0) return `${hrs} hr${hrs !== 1 ? 's' : ''}`;
+        return `${hrs} hr${hrs !== 1 ? 's' : ''} ${mins} min`;
     }
 </script>
 
@@ -171,9 +198,101 @@
     .component-container.has-basement {
         height: auto;
     }
+
+    .type-toggle {
+        display: flex;
+        border: 2px solid #edf5fd;
+        border-radius: 8px;
+        overflow: hidden;
+        margin-bottom: 1.5rem;
+    }
+
+    .type-toggle button {
+        flex: 1;
+        padding: 0.5rem 0.25rem;
+        border: none;
+        background: #fff;
+        cursor: pointer;
+        font-family: Poppins;
+        font-size: 0.8rem;
+        color: #545444;
+        transition: 250ms;
+    }
+
+    .type-toggle button.active {
+        background-color: #ffd15c;
+        color: white;
+        font-weight: bold;
+    }
+
+    .fuel-group {
+        display: flex;
+        gap: 1.5rem;
+        margin-top: 0.5rem;
+    }
+
+    .fuel-option {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        cursor: pointer;
+        font-size: 1rem;
+    }
+
+    .fuel-option input[type="radio"] {
+        accent-color: #ffd15c;
+        cursor: pointer;
+    }
+
+    .time-display {
+        font-size: 0.95rem;
+        color: #545444;
+        margin-top: 0.4rem;
+        font-style: italic;
+    }
+
+    .hint-text {
+        font-size: 0.8rem;
+        color: #888;
+        margin-top: 0.4rem;
+    }
 </style>
 
-<div class="component-container {hasBasement ? 'has-basement' : ''}">
+<div class="component-container {hasBasement && calculatorType === 'assessment' ? 'has-basement' : ''}">
+    <!-- calculator type -->
+    <div class="type-toggle" role="group" aria-label="Calculator Type">
+        <button
+            class:active={calculatorType === 'assessment'}
+            on:click={() => calculatorType = 'assessment'}
+            aria-pressed={calculatorType === 'assessment'}
+        >
+            Home Energy Assessment
+        </button>
+        <button
+            class:active={calculatorType === 'consultation'}
+            on:click={() => calculatorType = 'consultation'}
+            aria-pressed={calculatorType === 'consultation'}
+        >
+            Consultation
+        </button>
+    </div>
+
+    {#if calculatorType === 'assessment'}
+        <!-- fuel type -->
+        <div class="form-group">
+            <h1 class="form-title">Fuel Type</h1>
+            <div class="fuel-group">
+                <label class="fuel-option">
+                    <input type="radio" bind:group={fuelType} value="electric" aria-label="Electric" />
+                    Electric ($600)
+                </label>
+                <label class="fuel-option">
+                    <input type="radio" bind:group={fuelType} value="gas" aria-label="Gas" />
+                    Gas ($700)
+                </label>
+            </div>
+        </div>
+
     <div class="form-group">
         <h1 class="form-title">Main Square Footage</h1>
         <div class="slider-input-group">
@@ -210,5 +329,36 @@
             <br />
             <input disabled={!hasBasement} type="range" min="100" max="5000" bind:value={basementSquareFootage} aria-label="Basement Square Footage Slider"/>
         </div>
+    {:else}
+        <!-- consultation duration -->
+        <div class="form-group">
+            <h1 class="form-title">Consultation Duration</h1>
+            <div class="slider-input-group">
+                <input
+                    type="number"
+                    value={consultationMinutes}
+                    on:input={(e) => {
+                        const raw = parseInt(e.target.value) || 120;
+                        consultationMinutes = Math.max(120, Math.round(raw / 15) * 15);
+                    }}
+                    min="120"
+                    step="15"
+                    aria-label="Consultation Duration in Minutes"
+                />
+            </div>
+            <br />
+            <input
+                type="range"
+                min="120"
+                max="480"
+                step="15"
+                bind:value={consultationMinutes}
+                aria-label="Consultation Duration Slider"
+            />
+            <div class="time-display">{formatConsultationTime(consultationMinutes)}</div>
+            <div class="hint-text">Base: $250 for 2 hrs · +$25 per additional 15 min</div>
+        </div>
+
+    {/if}
 <button on:click={handleFormSubmission} class="submit-btn">Submit</button>
 </div>
